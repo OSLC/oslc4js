@@ -362,10 +362,27 @@ carries `@type`, `@id`, the declared names, and **only the properties being chan
   ] }
 ```
 
-**Both directions are required.** Set the membership's two ends and leave the element's forward
-`ownedRelationship` alone, and the result reads back perfectly over the API and is **invisible in
-the UI** — the UI trusts the forward list. That is how a staging run produces twenty-two correct
-descriptions and none of them appear.
+**Three directions are required, not two.** Measured against 256 native elements on 2026-10-09:
+
+| | `owningRelationship` |
+|---|---|
+| an owned **Element** — `PartUsage`, `Documentation`, `InterfaceDefinition`, `OSLCLink`, … | **always set**, pointing at the membership that owns it (Documentation 22/22, PartUsage 10/10) |
+| a **Relationship** — `OwningMembership`, `FeatureMembership`, `FeatureTyping`, … | **never set**. It is owned through its own `owningRelatedElement` |
+| a **root-level** Element — a top-level `Package`, an unnested `PartDefinition` | not set; it has no owner |
+
+So wiring an owned element takes **all three**: the membership's two ends, the element's forward
+`ownedRelationship`, **and the element's `owningRelationship` back at the membership**. It is a
+stored property, not derived — setting it is accepted and reads back.
+
+Set only the first two and the result reads back perfectly over the API and is **invisible in the
+UI**, because the UI trusts the forward list. Omit the third and the element also differs from
+every natively created one, which is the harder failure to see.
+
+**An update MERGES; it does not replace.** A payload carrying only `@type`, `@id` and the one
+property being changed leaves `declaredName`, `body` and everything else intact — verified. So a
+read-before-write is never needed, and combined with the rule above the whole discipline is: **send
+exactly what you are changing, and nothing else.** Sending more is not merely wasteful, it is how
+a derived property gets into the payload and fails the commit.
 
 **The containment shape RSE itself builds**, which is what to reproduce:
 
