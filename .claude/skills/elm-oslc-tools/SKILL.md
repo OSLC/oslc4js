@@ -285,6 +285,44 @@ component picker remains the practical route to a stream URI. *(quirk 5)*
 
 ---
 
+## Rhapsody SE: the configuration context already tells you the branch
+
+**Never take an RSE project or branch id from an environment variable or a script's default.**
+Both are inside the configuration context you are already sending, and a second copy is a second
+thing to get wrong — a staging script left on its default branch writes to the original model
+rather than the run's.
+
+The RSE configuration context has exactly one shape:
+
+```
+https://<host>/api/oslc_config/{projectId}/stream/{branchId}
+```
+
+So `get_configuration_context` on `rse` yields both ids by splitting the URI, and the SysML v2
+routes take them directly:
+
+```
+GET  /api/projects/{projectId}/branches/{branchId}        the branch, and its head commit
+GET  /api/projects/{projectId}/commits/{c}/changes        one record per changed element
+POST /api/projects/{projectId}/commits?branchId={branchId}   authoring
+```
+
+**The OSLC stream and the SysML v2 branch are the same thing.** The OSLC AM resources you read and
+the commits you write are two APIs over one model, so a read under the configuration context and a
+write to the branch its URI names land in the same place. When a script takes `RSE_PROJECT` or
+`RSE_BRANCH`, pass the values derived here rather than letting its default stand.
+
+**Content needs the commit route.** OSLC AM exposes no `dcterms:description` on the RSE shapes, so
+documentation text cannot be written through `update_resource` at all, and an element created over
+OSLC AM produces no commit. `POST /commits` creates, updates and deletes any metaclass and produces
+real version history. See `oslc-mcp-server/docs/elm-compatibility.md`, quirks 23–47.
+
+**`update_resource` round-trips the whole resource.** It GETs the resource with its ETag, replaces
+only the predicates you name, and PUTs the entire graph back — it does not send your properties
+alone, and it does not filter to the shape. So the failure mode to expect is a property the server
+returns on GET and rejects on PUT. Change one predicate at a time and read the graph back.
+
+
 ## Verifying, and reporting what you find
 
 **Separate what a specification permits from what a product got wrong.** OSLC is written with many
