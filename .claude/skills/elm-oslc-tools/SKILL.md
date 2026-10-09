@@ -317,6 +317,71 @@ documentation text cannot be written through `update_resource` at all, and an el
 OSLC AM produces no commit. `POST /commits` creates, updates and deletes any metaclass and produces
 real version history. See `oslc-mcp-server/docs/elm-compatibility.md`, quirks 23–47.
 
+### Authoring: two commits, and send only what you are setting
+
+**The failure that costs a beat is sending back what you read.** A `GET` returns an element's
+derived properties — `isComposite`, `isDerived`, `isEnd`, `isOrdered`, `isPortion`, `isUnique`,
+`isVariation`, `direction`, `portionKind`, `aliasIds` — and on a commit **derived properties are
+rejected, not ignored**. One of them fails the whole commit with
+
+```
+500  error when merging commits - Variable "$input" got invalid value { … }
+```
+
+which names the value and not the field, so it reads as *the server is broken*. An update payload
+carries `@type`, `@id`, the declared names, and **only the properties being changed**. Nothing else.
+
+**Commit 1 — create, with no `identity` on any entry.** Batch the whole subgraph: the element, its
+`Documentation`, and the `OwningMembership` that will join them all go in one `change` array.
+
+```json
+{ "@type": "Commit", "description": "…",
+  "change": [
+    { "@type": "DataVersion", "payload": { "@type": "PartUsage",
+        "declaredName": "Ambient illumination estimator", "declaredShortName": "UNIT-SF-ILLUM" } },
+    { "@type": "DataVersion", "payload": { "@type": "Documentation", "body": "…" } },
+    { "@type": "DataVersion", "payload": { "@type": "OwningMembership", "visibility": "public" } }
+  ] }
+```
+
+**Read the new head's elements once** to learn the assigned ids — they are not in the response.
+
+**Commit 2 — wire, with `identity` and a minimal payload on each entry.**
+
+```json
+{ "@type": "Commit", "description": "…",
+  "change": [
+    { "@type": "DataVersion", "identity": { "@id": "<membership>" },
+      "payload": { "@type": "OwningMembership", "@id": "<membership>", "visibility": "public",
+                   "owningRelatedElement": { "@id": "<element>" },
+                   "ownedRelatedElement": [ { "@id": "<documentation>" } ] } },
+    { "@type": "DataVersion", "identity": { "@id": "<element>" },
+      "payload": { "@type": "PartUsage", "@id": "<element>",
+                   "declaredName": "…", "declaredShortName": "…",
+                   "ownedRelationship": [ { "@id": "<membership>" } ] } }
+  ] }
+```
+
+**Both directions are required.** Set the membership's two ends and leave the element's forward
+`ownedRelationship` alone, and the result reads back perfectly over the API and is **invisible in
+the UI** — the UI trusts the forward list. That is how a staging run produces twenty-two correct
+descriptions and none of them appear.
+
+**The containment shape RSE itself builds**, which is what to reproduce:
+
+```
+Element.ownedRelationship ──> OwningMembership (visibility: "public")
+                                ├─ owningRelatedElement ──> Element
+                                └─ ownedRelatedElement  ──> Documentation { body }
+```
+
+No `Annotation`. `Documentation.annotatedElement` is derived and cannot be written at all.
+
+**Three more rejections worth knowing before they happen:** `previousCommit` and `owningProject` are
+refused in the commit body — use `?branchId=` — and on an update the element id is taken from
+`payload.@id`, not from `identity.@id`, though both are validated. Full detail and the measurements
+behind all of this: `oslc-mcp-server/docs/elm-compatibility.md`, quirks 28–31.
+
 **`update_resource` round-trips the whole resource.** It GETs the resource with its ETag, replaces
 only the predicates you name, and PUTs the entire graph back — it does not send your properties
 alone, and it does not filter to the shape. So the failure mode to expect is a property the server
