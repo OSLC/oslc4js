@@ -1,29 +1,33 @@
 # OSLC Resource Shape Extensions
 
-**Status:** Proposed extensions to OSLC Core 3.0, implemented and in use in oslc4js.
+**Status:** Proposed extensions to OSLC Core 3.0. Parts 1 and 2 are implemented and in use in oslc4js; Part 1 is still read there under its earlier draft name, `oslc:inversePropertyLabel`. Part 3 (`oslc:superShape`) is implemented in a separate Java OSLC server; oslc4js does not resolve it yet.
 **Target:** OASIS OSLC-OP (Open Services for Lifecycle Collaboration - Open Project).
 
 This document collects the OSLC ResourceShape extensions proposed by the oslc4js project. Each extension is independently submittable to OSLC-OP; they are described together here because they share the same audience and the same broader goal — letting the shape carry enough domain context that clients can render and navigate without hardcoded type knowledge.
 
 ## Summary
 
-| Property | Domain | Range | Purpose |
+| Property | Used on | Range | Purpose |
 |---|---|---|---|
-| `oslc:inversePropertyLabel` | `oslc:Property` | string | Human-readable label for the inverse direction of a directional link property. |
-| `oslc:icon` | `oslc:ResourceShape` | URI | Icon URL representing this resource type, for use in browsers, dialogs, diagrams, and Compact previews. |
+| `oslc:inverseLabel` (already in the Core vocabulary) | `oslc:Property` | string | Human-readable label for the inverse direction of a directional link property. |
+| `oslc:icon` (already in the Core vocabulary) | `oslc:ResourceShape` | URI | Icon URL representing this resource type, for use in browsers, dialogs, diagrams, and Compact previews. |
 | `oslc:superShape` | `oslc:ResourceShape` | `oslc:ResourceShape` | A higher-level resource shape that this shape inherits property constraints from. Supports DRY shape authoring when several concrete shapes share a common base. |
 
 The first enables transparent inverse-link rendering. The second lets a server give every resource type a glyph that clients can show next to the title — without each client carrying its own per-domain icon table. The third lets shape authors express constraint inheritance, with conjunctive semantics computed at parse time across documents.
 
-## Part 1 — Inverse property label
+Only `oslc:superShape` is a new term. Core already defines `oslc:inverseLabel` and `oslc:icon`, with no `rdfs:domain`; Parts 1 and 2 propose using them on shapes.
 
-A new property on `oslc:Property` nodes in an OSLC `ResourceShape`:
+## Part 1 — Inverse labels on shape properties
+
+OSLC Core 3.0 already defines `oslc:inverseLabel` in its vocabulary: "Provides a human-readable label for the inverse of the subject property." The QM vocabulary uses it on its properties — `oslc_qm:testsChangeRequest oslc:inverseLabel "tested by"`, for example. What Core does not provide is a way for a `ResourceShape` to carry it. This part proposes that it may also appear on an `oslc:Property` node in a shape:
 
 | Property | Range | Purpose |
 |---|---|---|
-| `oslc:inversePropertyLabel` | string | Human-readable label for the inverse direction of a directional link property. |
+| `oslc:inverseLabel` | string | Human-readable label for the inverse direction of the directional link property this constraint describes. |
 
-The name mirrors `jrs:inversePropertyLabel`, which IBM Jazz Reporting Services has used for the same purpose to enable bidirectional report traversal. Adopting the same form under the `oslc:` namespace keeps tooling consistent.
+No new term is needed. The Core definition declares no `rdfs:domain`, so the vocabulary does not change; what changes is the Resource Shapes part of Core, which lists the properties an `oslc:Property` may carry (see "Proposed addition to Core" below). IBM Jazz Reporting Services uses `jrs:inversePropertyLabel` for the same purpose, to enable bidirectional report traversal, and OSLC-OP's ShapeChecker already accepts that term on property constraints.
+
+An earlier draft of this proposal minted `oslc:inversePropertyLabel`, after the JRS term. It is withdrawn in favor of the existing Core term. oslc4js still reads the earlier name (in `oslc-browser`'s shape cache and the BMM shapes) and will move to `oslc:inverseLabel`.
 
 This lets a resource shape declare, for a forward link property such as `bmm:channelsEffortsToward`, that its inverse label is `"Efforts Channeled By"`. Clients discovering incoming links to a resource can then render them on the target side using the inverse wording without needing a hardcoded inverse-type table.
 
@@ -38,24 +42,48 @@ Existing clients handle this in one of two ways, both unsatisfactory:
 
 The OSLC contract already describes link properties declaratively via `ResourceShape`. Extending that declaration to cover the inverse direction removes both problems: the shape becomes the single source of truth, and clients reflect off it at render time.
 
-## Property definition
+## Why on the shape, and not only in the vocabulary
+
+The vocabulary is the natural home for a term's inverse wording, and the shape does not replace it. The shape needs to be able to say it as well, for three reasons:
+
+1. **The shape is reachable; the vocabulary often is not.** A client finds shapes through `oslc:resourceShape` and `oslc:instanceShape`, which are locations. It finds a vocabulary only through a namespace URI, which is an identity and often does not resolve, particularly when the authority is a standards body rather than the deployment ([oslc-op/oslc-specs#644](https://github.com/oslc-op/oslc-specs/issues/644)). A label that exists only in the vocabulary is missing exactly when the client needs it.
+2. **A shape is a per-contract view of a term.** A property constraint can already present a term differently from its vocabulary — `dcterms:title` on the constraint, `rdfs:label` on the property. The inverse wording belongs to the same presentation, and different servers or service providers can present the same predicate differently.
+3. **Only the shape can say who owns the link.** A vocabulary does not say which server stores a triple; a shape describes what a particular server accepts. That is what lets the presence of the inverse label on a shape mark the owning direction (see "Link ownership" below).
+
+When both are declared, the shape's value applies to that contract. A client that finds no inverse label on the shape MAY fall back to `oslc:inverseLabel` on the property in the vocabulary, when it can resolve the vocabulary. The link-ownership signal is read from the shape only.
+
+## Proposed addition to Core
+
+The Core vocabulary already defines the term, and this proposal leaves that definition unchanged:
 
 ```turtle
-@prefix oslc: <http://open-services.net/ns/core#> .
-@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-
-oslc:inversePropertyLabel a rdf:Property ;
-  rdfs:label "inverse property label" ;
-  rdfs:comment "Human-readable label for the inverse direction of a link property constraint. Used by clients when rendering incoming links on the target side so link ownership is transparent to the user. Mirrors jrs:inversePropertyLabel used by IBM Jazz Reporting Services." ;
-  rdfs:domain oslc:Property ;
-  rdfs:range xsd:string .
+# OSLC Core 3.0, core-vocab.ttl
+oslc:inverseLabel
+  a rdf:Property;
+  rdfs:comment "Provides a human-readable label for the inverse of the subject property.";
+  rdfs:isDefinedBy oslc:;
+  rdfs:label "inverseLabel" .
 ```
+
+The change is to Core's description of `oslc:Property`: one more optional property. In Core's own shapes document (`core-shapes.ttl`), it is one more constraint on `:PropertyShape`:
+
+```turtle
+:PropertyShape oslc:property :inverseLabel .
+
+:inverseLabel a oslc:Property ;
+  oslc:name "inverseLabel" ;
+  oslc:occurs oslc:Zero-or-one ;
+  oslc:propertyDefinition oslc:inverseLabel ;
+  oslc:readOnly true ;
+  oslc:valueType xsd:string ;
+  dcterms:description "Human-readable label for the inverse direction of the link property this constraint describes. Used by clients when rendering incoming links on the target side, so that link ownership is transparent to the user."^^rdf:XMLLiteral .
+```
+
+ShapeChecker would accept `oslc:inverseLabel` on property constraints, alongside the `jrs:inversePropertyLabel` it already allows.
 
 ### Applicability
 
-`oslc:inversePropertyLabel` is meaningful **only** on `oslc:Property` nodes whose `oslc:valueType` is `oslc:Resource`, `oslc:AnyResource`, or `oslc:LocalResource` — i.e., link properties. It has no defined semantics on literal-valued properties.
+`oslc:inverseLabel` on a property constraint is meaningful **only** on `oslc:Property` nodes whose `oslc:valueType` is `oslc:Resource`, `oslc:AnyResource`, or `oslc:LocalResource` — i.e., link properties. It has no defined semantics on literal-valued properties.
 
 ### Cardinality
 
@@ -67,19 +95,19 @@ An earlier draft of this proposal included a companion `oslc:inversePropertyDefi
 
 - No OSLC consumer queries by an inverse URI. The reverse direction of `<x> <forwardURI> <y>` is found by swapping subject and object on the same forward predicate; there is no separate stored triple and no need to name one.
 - The "URI not declared as an `rdf:Property`" pattern it required (a referenceable handle that isn't itself a vocabulary term) created authoring confusion without enabling any concrete behavior.
-- The presence-or-absence of `oslc:inversePropertyLabel` is sufficient to mark a property as a forward link versus an inverse view (see "Link ownership" below).
+- The presence-or-absence of `oslc:inverseLabel` on the shape's property constraint is sufficient to mark a property as a forward link versus an inverse view (see "Link ownership" below).
 - OSLC link guidance recommends storing a link assertion in one place as `<x> <forwardURI> <y>` and not also define redundant backlinks such as `<y> <inverseURI> <x>`. The inverse direction is intended to be handled as a query instead of being stored redundantly. 
 
-### Link ownership — using presence of `oslc:inversePropertyLabel` as the signal
+### Link ownership — using presence of `oslc:inverseLabel` on the shape as the signal
 
 Some existing OSLC specifications already declare logically-inverse pairs in different vocabularies — for example, `oslc_rm:implementedBy` (declared on requirements) and `oslc_cm:implementsRequirement` (declared on change requests). The OSLC Linking Profile indicates which direction owns the triple: in this case, `oslc_cm:implementsRequirement` is the asserted link because change requests are not versioned resources, while requirements are.
 
 In a shape that follows this convention:
 
-- The **owning forward** property — e.g., `oslc_cm:implementsRequirement` on `ChangeRequestShape` — carries `oslc:inversePropertyLabel "implementedBy"`. This is the link clients create.
-- The **inverse view** property — e.g., `oslc_rm:implementedBy` on `RequirementShape` — declares the property constraint but **omits** `oslc:inversePropertyLabel`. The absence signals that this declaration is a view, not a writable forward link; clients should not POST or PUT triples using this predicate.
+- The **owning forward** property — e.g., `oslc_cm:implementsRequirement` on `ChangeRequestShape` — carries `oslc:inverseLabel "implementedBy"`. This is the link clients create.
+- The **inverse view** property — e.g., `oslc_rm:implementedBy` on `RequirementShape` — declares the property constraint but **omits** `oslc:inverseLabel`. The absence signals that this declaration is a view, not a writable forward link; clients should not POST or PUT triples using this predicate.
 
-Shape authors and ShapeChecker can use this convention to flag asymmetric link pairs: every linkable property should declare `oslc:inversePropertyLabel` unless it is deliberately a view onto a triple owned elsewhere.
+Shape authors and ShapeChecker can use this convention to flag asymmetric link pairs: every linkable property should declare `oslc:inverseLabel` unless it is deliberately a view onto a triple owned elsewhere.
 
 ## Usage example
 
@@ -104,10 +132,10 @@ A `VisionShape` in an OMG BMM vocabulary:
   oslc:occurs oslc:Zero-or-many ;
   oslc:valueType oslc:Resource ;
   oslc:representation oslc:Reference ;
-  oslc:inversePropertyLabel "Amplifies" .
+  oslc:inverseLabel "Amplifies" .
 ```
 
-A client displaying the Goal that amplifies this Vision sees the outgoing relationship labeled `"amplifiedBy"` (from the Goal's own shape). A client displaying the Vision sees the incoming relationship labeled `"Amplifies"` (from the forward shape's `oslc:inversePropertyLabel`). The storage is a single triple `<goal> bmm:amplifiedBy <vision> .`; both views are derived from it.
+A client displaying the Goal that amplifies this Vision sees the outgoing relationship labeled `"amplifiedBy"` (from the Goal's own shape). A client displaying the Vision sees the incoming relationship labeled `"Amplifies"` (from the forward shape's `oslc:inverseLabel`). The storage is a single triple `<goal> bmm:amplifiedBy <vision> .`; both views are derived from it.
 
 ## Client behavior
 
@@ -118,20 +146,21 @@ A client populates a shape cache by:
 1. Fetching the OSLC Service Provider Catalog.
 2. For each ServiceProvider, fetching its CreationFactories.
 3. For each CreationFactory with an `oslc:resourceShape`, fetching the shape document.
-4. Parsing each `oslc:Property` node and recording: `predicateURI → inversePropertyLabel`.
+4. Parsing each `oslc:Property` node and recording: `predicateURI → inverseLabel`.
 
 ### Rendering incoming links
 
 Given a target resource URI and an incoming triple `<source> <predicate> <target> .`, the client looks up `predicate` across all cached shapes:
 
-- If a matching property has `oslc:inversePropertyLabel`, render that as the relationship label.
-- If no inverse label is declared, see the fallback below.
+- If a matching property has `oslc:inverseLabel`, render that as the relationship label.
+- Otherwise, if the client can resolve the predicate's vocabulary and it declares `oslc:inverseLabel` on the predicate, render that.
+- If neither declares an inverse label, see the fallback below.
 
 The client never needs to write the inverse triple; it is not stored, and treating it as stored would create inconsistency.
 
 ### Recommended fallback rendering (informal — implementations should but need not)
 
-When a forward property has no `oslc:inversePropertyLabel` but the client still wants to surface the link as an incoming relationship, the recommended approach has two parts:
+When a forward property has no inverse label in its shape or its vocabulary but the client still wants to surface the link as an incoming relationship, the recommended approach has two parts:
 
 1. **Visual direction cue.** Render incoming links with a direction indicator that does not depend on the label text — italicize the row, prefix it with an arrow icon (`←`), use a distinct color, or place it in an "Incoming" section. This is what `oslc-browser` does today: incoming-link rows are italicized, and the Explorer graph italicizes incoming edge labels.
 2. **Plain-text fallback for non-styled contexts** (LDM JSON serialization, CSV export, accessibility readers). Use the SPARQL property-path inverse-operator convention: prefix the forward predicate's `oslc:name` with `^`. For example, `^implementsRequirement` clearly denotes "the inverse direction of `implementsRequirement`" for SPARQL-aware consumers and is unmistakable in plain text.
@@ -184,15 +213,16 @@ The shape-extension approach makes the server's vocabulary authoritative and eli
 
 ## Forward compatibility
 
-Clients that do not understand `oslc:inversePropertyLabel` ignore it — it's an extra triple on the property node. The shape remains conformant OSLC ResourceShape 3.0 from a legacy client's perspective.
+Clients that do not understand `oslc:inverseLabel` on a property constraint ignore it — it's an extra triple on the property node. The shape remains conformant OSLC ResourceShape 3.0 from a legacy client's perspective.
 
 Servers that don't declare the extension continue to work with shape-aware clients; the clients fall back to the conventions described above.
 
 ## Open questions for OSLC-OP
 
-1. Should `oslc:inversePropertyLabel` support language tags for internationalization (`rdfs:Literal` rather than `xsd:string`)?
-2. Should a companion property `oslc:inversePropertyDescription` carry a longer text for tooltips?
-3. Should this extension be formalized in concert with the OSLC Linking Profile so the absence-of-`inversePropertyLabel`-as-view-marker becomes a normative rule?
+1. Core declares no `rdfs:range` for `oslc:inverseLabel`, so a language-tagged literal is already permitted in the vocabulary. Should the property constraint allow one too (`rdf:langString` rather than `xsd:string`), for internationalization?
+2. Should a companion property carry a longer inverse description for tooltips?
+3. Should this extension be formalized in concert with the OSLC Linking Profile so the absence-of-`inverseLabel`-as-view-marker becomes a normative rule?
+4. Should the `rdfs:comment` of `oslc:inverseLabel` in the Core vocabulary mention its use on property constraints, so that a reader of the vocabulary alone learns of it?
 
 Current oslc4js implementations take the simplest answer (plain `xsd:string`, no description, link-ownership convention only) to keep the minimum viable extension small. These questions can be revisited during OSLC-OP review.
 
@@ -215,22 +245,24 @@ This lets a `ResourceShape` advertise an icon glyph alongside its `dcterms:title
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
+# OSLC Core 3.0 already defines oslc:icon, with no rdfs:domain, because oslc:Compact uses it.
+# This proposal extends its comment only. Declaring rdfs:domain oslc:ResourceShape would make
+# every oslc:Compact that carries an icon an inferred oslc:ResourceShape.
 oslc:icon a rdf:Property ;
+  rdfs:isDefinedBy oslc: ;
   rdfs:label "icon" ;
-  rdfs:comment "URL of an icon resource (typically SVG) representing this resource type. When declared on an oslc:ResourceShape, the icon represents the type the shape describes; servers MAY include this URL in the oslc:Compact representation of any resource whose oslc:instanceShape references the shape." ;
-  rdfs:domain oslc:ResourceShape ;
-  rdfs:range rdfs:Resource .
+  rdfs:comment "URI of an image applicable to the resource. When declared on an oslc:ResourceShape, the icon represents the type the shape describes; servers MAY include this URI in the oslc:Compact representation of any resource whose oslc:instanceShape references the shape." .
 ```
 
 `oslc:icon` is optional and has cardinality `zero-or-one` per ResourceShape.
 
 ### Note on the existing `oslc:icon` on Compact
 
-OSLC Core already defines `oslc:icon` on `oslc:Compact` (the resource preview representation). That occurrence is *per resource* and was historically populated either by the server hand-coding logic or left empty. This extension proposes the **same property name** on `oslc:ResourceShape` — making the type-level icon declaration first-class, and giving Compact a deterministic source: read it from the resource's `oslc:instanceShape`. The property URI is identical; the domain is widened to include `oslc:ResourceShape`.
+OSLC Core already defines `oslc:icon` on `oslc:Compact` (the resource preview representation). That occurrence is *per resource* and was historically populated either by the server hand-coding logic or left empty. This extension proposes the **same property name** on `oslc:ResourceShape` — making the type-level icon declaration first-class, and giving Compact a deterministic source: read it from the resource's `oslc:instanceShape`. The property URI is identical. Core declares no `rdfs:domain` for it, so the vocabulary needs no change beyond its comment; what is proposed is its use on `oslc:ResourceShape`.
 
 ### Motivation
 
-Today, clients that want type icons (e.g., DOORS Next showing a Requirement glyph, ETM showing a Test Case glyph) hardcode them in their UI code, keyed by resource type URI. That's the same coordination problem that `oslc:inversePropertyLabel` addresses for relationship names: every new domain requires a client change, and a shared client across multiple servers needs runtime icon-table merging.
+Today, clients that want type icons (e.g., DOORS Next showing a Requirement glyph, ETM showing a Test Case glyph) hardcode them in their UI code, keyed by resource type URI. That's the same coordination problem that `oslc:inverseLabel` on shapes addresses for relationship names: every new domain requires a client change, and a shared client across multiple servers needs runtime icon-table merging.
 
 Letting the shape declare the icon URL inverts the coupling: the server (or the domain vocabulary author) chooses the icon, the client reads it via the standard ResourceShape contract.
 
@@ -378,7 +410,7 @@ Conjunction is defined per constraint type. The table below specifies, for each 
 | `oslc:hidden` | Logical OR. | None. |
 | `oslc:name` | All contributors MUST agree on the same name. | Different `oslc:name` values bound to the same `oslc:propertyDefinition`. |
 | `dcterms:description` | Subshape's description wins for display purposes; super descriptions remain available through introspection. Descriptions do not constrain values. | None. |
-| `oslc:inversePropertyLabel` | Subshape's label wins for display; super labels remain available through introspection. Labels do not constrain values. | None. |
+| `oslc:inverseLabel` | Subshape's label wins for display; super labels remain available through introspection. Labels do not constrain values. | None. |
 | `oslc:icon` (on the shape, not on `oslc:property`) | Identity attribute; not inherited (see "Identity attributes" above). | N/A. |
 
 A constraint not mentioned in this table is conjoined by direct equality (all contributors MUST agree) and is otherwise a contradiction. New constraint types added by future OSLC extensions SHOULD specify their own conjunction rule in the same form.
@@ -430,19 +462,20 @@ Refactoring an existing flat-shape vocabulary to use `oslc:superShape` is a pure
 
 ### Cross-document usage example
 
-The example above shows inheritance within a single shape document. A more realistic OSLC deployment splits the inheritance chain across documents: a common OSLC AM resource shape lives once, and multiple domain shape files (BMM, MRM, SSE, …) inherit from it. In `oslc-am-shapes.ttl` (served from the OSLC AM profile namespace):
+The example above shows inheritance within a single shape document. A more realistic OSLC deployment splits the inheritance chain across documents: a common OSLC AM resource shape lives once, and multiple domain shape files (BMM, MRM, SSE, …) inherit from it. OSLC AM 3.0 already publishes such a base: `:ResourceShape`, describing `oslc_am:Resource`, in the shapes document served at `http://open-services.net/ns/am/shapes/3.0` (property list abridged):
 
 ```turtle
 @prefix oslc_am: <http://open-services.net/ns/am#> .
 @prefix oslc: <http://open-services.net/ns/core#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix : <http://open-services.net/ns/am/shapes/3.0#> .
 
-<#ResourceShape>
+:ResourceShape
   a oslc:ResourceShape ;
   oslc:describes oslc_am:Resource ;
-  dcterms:title "AM Resource (base)" ;
-  dcterms:description "Common OSLC AM resource properties — title, description, dublin core metadata, instance shape." ;
-  oslc:property <#p-title> , <#p-description> , <#p-creator> , <#p-created> , <#p-modified> , <#p-instanceShape> .
+  dcterms:title "Resource" ;
+  oslc:property :type , :identifier , :title , :description , :creator , :created , :modified ,
+    :instanceShape , :derives , :elaborates , :refine , :satisfy , :trace .
 ```
 
 And in the BMM domain's `BMM-Shapes.ttl`, served from a separate document:
@@ -457,11 +490,11 @@ And in the BMM domain's `BMM-Shapes.ttl`, served from a separate document:
   a oslc:ResourceShape ;
   oslc:describes bmm:Goal ;
   dcterms:title "Goal" ;
-  oslc:superShape <http://open-services.net/ns/am/shapes#ResourceShape> ;
+  oslc:superShape <http://open-services.net/ns/am/shapes/3.0#ResourceShape> ;
   oslc:property <#p-amplifiedBy> , <#p-quantifiedBy> .
 ```
 
-When a conforming parser reads `BMM-Shapes.ttl` and encounters the `oslc:superShape <http://open-services.net/ns/am/shapes#ResourceShape>` reference, it dereferences the URI's document part via HTTP (per linked-data convention; see "Cross-document resolution" below), locates the `<#ResourceShape>` node in the returned RDF, and conjoins those constraints with `GoalShape`'s own. `MRM-Shapes.ttl` does the same for its own resource shapes; both domains thereby share a single source of truth for AM resource metadata.
+When a conforming parser reads `BMM-Shapes.ttl` and encounters the `oslc:superShape <http://open-services.net/ns/am/shapes/3.0#ResourceShape>` reference, it dereferences the URI's document part via HTTP (per linked-data convention; see "Cross-document resolution" below), locates the `:ResourceShape` node in the returned RDF, and conjoins those constraints with `GoalShape`'s own. `MRM-Shapes.ttl` does the same for its own resource shapes; both domains thereby share a single source of truth for AM resource metadata.
 
 ### Client behavior
 
@@ -478,13 +511,13 @@ The shape document itself MAY preserve the original `oslc:superShape` triples fo
 
 ### Cross-document resolution
 
-`oslc:superShape` references commonly cross shape-document boundaries. This is the primary motivation for the extension: reusing constraint sets across domain shape files, not just within one. For example, both MRM and BMM `oslc:ResourceShape` definitions may inherit a common base shape (`oslc_am:ResourceShape`, say) defined once in an OSLC Architecture Management shape document, so that the shared `dcterms:title` / `dcterms:description` / `dcterms:creator` / `oslc:instanceShape` constraints live in one place and both domains track changes to them automatically.
+`oslc:superShape` references commonly cross shape-document boundaries. This is the primary motivation for the extension: reusing constraint sets across domain shape files, not just within one. For example, both MRM and BMM `oslc:ResourceShape` definitions may inherit a common base shape (the AM 3.0 `:ResourceShape` above, say) defined once in an OSLC Architecture Management shape document, so that the shared `dcterms:title` / `dcterms:description` / `dcterms:creator` / `oslc:instanceShape` constraints live in one place and both domains track changes to them automatically.
 
 Conforming parsers MUST resolve cross-document `oslc:superShape` references. The resolution algorithm follows linked-data discipline — the URI is the source of truth and is dereferenceable at the namespace authority that controls it:
 
 1. **Same-document parent.** If the URI's document part (the URI minus its fragment) matches the shape document being parsed, the parent is read directly from the in-memory graph.
 2. **Cross-document parent.** If the URI's document part differs, the parser dereferences the URI's document part via HTTP GET with `Accept: text/turtle, application/rdf+xml` (per OSLC discovery conventions), parses the returned RDF, and locates the `oslc:ResourceShape` node at the requested fragment.
-3. **Namespace-authority hosting.** The namespace authority that controls the URI is responsible for serving a resolvable RDF representation of the referenced shape document. This is existing practice: `http://open-services.net/ns/am`, `http://open-services.net/ns/rm`, `http://open-services.net/ns/cm`, `http://open-services.net/ns/qm`, and `http://open-services.net/ns/ccm` already serve as the canonical base-shape locations for the OSLC-OP profiles, and domain extensions that inherit from them dereference these URIs to obtain the base shapes. OMG performs the same role for its specifications (BMM, SysML v2, …); ISO, W3C, and other spec-producing authorities do likewise for their namespaces. `oslc:superShape` resolution is one more linked-data dereference against the namespace authority, not new infrastructure.
+3. **Namespace-authority hosting.** The namespace authority that controls the URI is responsible for serving a resolvable RDF representation of the referenced shape document. For OSLC-OP's own domains this is partly in place. As of December 2026, open-services.net serves the 3.0 shapes for Core, AM and CM at `http://open-services.net/ns/{core,am,cm}/shapes/3.0`; RM and QM serve only their 2.1 shapes (`…/shapes/2.1`), and Configuration Management serves no shapes document. Other authorities are in the same position: OMG, ISO and W3C mint namespaces for their specifications, but not all of them resolve — `http://www.omg.org/spec/BMM` does not ([oslc-op/oslc-specs#644](https://github.com/oslc-op/oslc-specs/issues/644)). `oslc:superShape` resolution needs no new infrastructure, since it is one more linked-data dereference, but a domain can inherit only from a base shape that its authority actually serves (see Open Question 4).
 4. **Local caching and offline operation.** Implementations MAY cache resolved shape documents locally (in memory, on disk, or as bundled assets) to avoid repeated network requests, support air-gapped deployments, and pin to known-good shape versions. A local cache is an optimization over the canonical namespace-authority dereference, not a substitute for it. On cache miss, the parser MUST fall back to HTTP. Servers that ship with cached shape documents SHOULD document which versions are cached and provide a refresh mechanism.
 5. **Cycle detection spans documents.** Cycles MUST be detected across the full reachable graph of `oslc:superShape` references regardless of document boundaries, not just within a single document.
 6. **Unresolved parents are an error.** If a `oslc:superShape` URI cannot be resolved (HTTP 404, dereference failure, missing fragment in the fetched document, network error with no cached copy and offline mode required), the subshape is unparseable and the parser MUST raise an error naming the unresolved URI. The subshape MUST NOT be returned as if it had no parent — that would silently produce a constraint set missing inherited contracts.
@@ -559,6 +592,8 @@ the vocabulary SHOULD include `:Sub rdfs:subClassOf :Super` (or a chain that rea
 2. **Per-constraint-type conjunction completeness.** Is the conjunction table above complete enough, or do specific OSLC profiles (RM, CM, QM, AM, AAKI/BMM) introduce constraint types — e.g., shape-specific or domain-specific predicates — that need their own conjunction rules?
 3. **Cross-context shape merging.** Should a future OSLC-OP extension specify cross-context shape merging (multiple shapes from different ServiceProviders, project areas, or OSLC configurations constraining the same class)? IBM ELM's `merge:mergeShape` and the deterministic merged-URI convention documented in [jazz.net article 91481](https://jazz.net/library/article/91481) are precedents worth formalizing under the `oslc:` namespace. Such an extension would address federated reporting, whose conflict semantics (union with UI surfacing) differ from the validation semantics of `oslc:superShape` and therefore warrant a separate property.
 
-Resolution-mechanism questions (how to bootstrap a shape registry, where canonical base shapes live) are not in this list because they are already answered by linked-data discipline plus existing namespace-authority practice: a `oslc:superShape` URI dereferences at the namespace authority that controls it, and the OSLC profile namespaces at `http://open-services.net/ns/{am,rm,cm,qm,ccm}` already host the canonical base shapes that domain extensions inherit from.
+4. **Base-shape hosting.** Should OSLC-OP commit to serving every domain's shapes at a stable, versioned URI under its namespace, as Core, AM and CM already do at `…/shapes/3.0`? Until RM, QM and Configuration Management do the same, a domain extension cannot name their base shapes in `oslc:superShape` and have the reference resolve.
 
-Current oslc4js implementations take the simplest answers to the genuinely open questions (no special media-type negotiation, the conjunction table above as the v1 surface, cross-context merging out of scope) to keep the minimum viable extension small. These questions can be revisited during OSLC-OP review.
+How an `oslc:superShape` reference resolves is not an open question: linked-data discipline answers it, and the URI dereferences at the namespace authority that controls it. Whether that authority serves the document is open, and is question 4.
+
+The current implementation takes the simplest answers to questions 1–3 (no special media-type negotiation, the conjunction table above as the v1 surface, cross-context merging out of scope) to keep the minimum viable extension small. These questions can be revisited during OSLC-OP review.
